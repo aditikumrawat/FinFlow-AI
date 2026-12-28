@@ -6,11 +6,13 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -51,15 +53,53 @@ class LedgerController {
 
     @PostMapping("/transfers")
     ResponseEntity<Map<String, UUID>> transfer(@AuthenticationPrincipal Jwt jwt,
-            @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody TransferRequest body) {
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 128) String key, @Valid @RequestBody TransferRequest body) {
         return respond(transfers.transfer(user(jwt), key, body.toCommand(), false));
     }
 
     @PostMapping("/admin/wallets/{id}/funding")
     ResponseEntity<Map<String, UUID>> fund(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
-            @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody FundingRequest body) {
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 128) String key, @Valid @RequestBody FundingRequest body) {
         var command = new TransferService.Command(TransferService.TREASURY, id, body.amount(), "INR", body.referenceId());
         return respond(transfers.transfer(user(jwt), key, command, true));
+    }
+
+    record Entry(UUID id, UUID transferId, String type, String amount, String balanceAfter, String createdAt) {}
+
+    /** Newest first. Pass the last entry's id as "before" to get the next page. */
+    @GetMapping("/wallets/{id}/entries")
+    List<Entry> history(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+            @RequestParam(defaultValue = "ffffffff-ffff-ffff-ffff-ffffffffffff") UUID before,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
+        boolean mine = db.sql("SELECT EXISTS (SELECT 1 FROM wallets WHERE id = ? AND owner_id = ?)")
+                .params(id, user(jwt)).query(Boolean.class).single();
+        // 404 rather than 403, so callers cannot probe which wallet IDs exist.
+        if (!mine) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Wallet not found");
+        return db.sql("""
+                SELECT id, transfer_id, entry_type, amount, balance_after, created_at FROM ledger_entries
+                WHERE wallet_id = ? AND id < ? ORDER BY id DESC LIMIT ?""")
+                .params(id, before, limit)
+                .query((r, n) -> new Entry(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getString(3),
+                        r.getBigDecimal(4).toPlainString(), r.getBigDecimal(5).toPlainString(),
+                        r.getTimestamp(6).toInstant().toString()))
+                .list();
+    }
+
+    record Report(List<UUID> mismatchedWallets, List<UUID> unbalancedTransfers) {}
+
+    @GetMapping("/admin/reconciliation")
+    Report reconcile() {
+        var wallets = db.sql("""
+                SELECT w.id FROM wallets w LEFT JOIN ledger_entries e ON e.wallet_id = w.id
+                GROUP BY w.id HAVING w.balance <>
+                  COALESCE(SUM(CASE WHEN e.entry_type = 'CREDIT' THEN e.amount ELSE -e.amount END), 0)""")
+                .query(UUID.class).list();
+        var unbalanced = db.sql("""
+                SELECT t.id FROM transfers t LEFT JOIN ledger_entries e ON e.transfer_id = t.id
+                GROUP BY t.id HAVING COUNT(e.id) <> 2
+                  OR SUM(CASE WHEN e.entry_type = 'CREDIT' THEN e.amount ELSE -e.amount END) <> 0""")
+                .query(UUID.class).list();
+        return new Report(wallets, unbalanced);
     }
 
     private static UUID user(Jwt jwt) {

@@ -57,6 +57,9 @@ public class TransferService {
         Wallet sender = senderFirst ? first : second;
         Wallet receiver = senderFirst ? second : first;
 
+        if (!funding && !receiver.type().equals("CUSTOMER")) {
+            throw error(HttpStatus.BAD_REQUEST, "Cannot send to a system wallet");
+        }
         boolean allowed = funding ? sender.id().equals(TREASURY) : sender.owner().equals(userId);
         if (!allowed) throw error(HttpStatus.FORBIDDEN, "Not your wallet");
         if (!sender.status().equals("ACTIVE") || !receiver.status().equals("ACTIVE")) {
