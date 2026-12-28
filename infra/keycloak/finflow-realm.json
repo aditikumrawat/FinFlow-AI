@@ -1,0 +1,8 @@
+{
+  "realm": "finflow",
+  "enabled": true,
+  "roles": {"realm": [{"name": "CUSTOMER"}, {"name": "ADMIN"}]},
+  "clients": [{"clientId": "finflow-web", "publicClient": true, "directAccessGrantsEnabled": true, "standardFlowEnabled": true, "redirectUris": ["http://localhost:5173/*"], "webOrigins": ["http://localhost:5173"]}],
+  "users": [{"username": "demo", "enabled": true, "email": "demo@finflow.test", "emailVerified": true, "firstName": "Demo", "lastName": "Customer",
+    "credentials": [{"type": "password", "value": "demo123", "temporary": false}], "realmRoles": ["CUSTOMER"]}]
+}

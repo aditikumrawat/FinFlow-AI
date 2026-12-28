@@ -1,0 +1,25 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: api-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${ISSUER_URI:http://localhost:8180/realms/finflow}
+          jwk-set-uri: ${JWK_SET_URI:http://localhost:8180/realms/finflow/protocol/openid-connect/certs}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: ledger
+              uri: ${LEDGER_URI:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/wallets/**,/api/v1/transfers/**
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
