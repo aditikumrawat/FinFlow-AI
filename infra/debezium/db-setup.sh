@@ -7,3 +7,4 @@ run -v pw="$FRAUD_DB_PASSWORD" <<'SQL'
 SELECT format('CREATE USER fraud PASSWORD %L', :'pw') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='fraud') \gexec
 SELECT 'CREATE DATABASE fraud OWNER fraud' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname='fraud') \gexec
 SQL
+run -c "ALTER ROLE fraud REPLICATION"

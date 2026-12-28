@@ -13,8 +13,11 @@ public class TransferListener {
     static final String TOPIC = "transfer.completed.v1";
     private final JdbcClient db;
 
-    TransferListener(JdbcClient db) {
+    private final RiskAssessor assessor;
+
+    TransferListener(JdbcClient db, RiskAssessor assessor) {
         this.db = db;
+        this.assessor = assessor;
     }
 
     /** Delivery is at least once, so the event ID and the work commit together. */
@@ -25,10 +28,16 @@ public class TransferListener {
         if (db.sql("INSERT INTO processed_events VALUES (?) ON CONFLICT DO NOTHING").param(eventId).update() == 0) {
             return;
         }
-        db.sql("""
+        var transfer = db.sql("""
                 INSERT INTO transfer_history
                 SELECT (j->>'transferId')::uuid, (j->>'senderWalletId')::uuid, (j->>'receiverWalletId')::uuid,
                        (j->>'amount')::numeric, j->>'currency', (j->>'occurredAt')::timestamptz
-                FROM (SELECT ?::jsonb AS j) s""").param(record.value()).update();
+                FROM (SELECT ?::jsonb AS j) s
+                RETURNING transfer_id, sender_wallet_id, receiver_wallet_id, amount, occurred_at""")
+                .param(record.value())
+                .query((r, n) -> new RiskAssessor.Transfer(r.getObject(1, UUID.class), r.getObject(2, UUID.class),
+                        r.getObject(3, UUID.class), r.getBigDecimal(4), r.getTimestamp(5).toInstant()))
+                .single();
+        assessor.assess(transfer);
     }
 }
