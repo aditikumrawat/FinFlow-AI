@@ -22,10 +22,19 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
     volumes: ["./infra/keycloak:/opt/keycloak/data/import:ro"]
     ports: ["127.0.0.1:8180:8080"]
+  ledger-service:
+    build: { context: ., dockerfile: services/ledger-service/Dockerfile }
+    environment:
+      DB_HOST: postgres
+      LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD}
+      JWK_SET_URI: http://keycloak:8080/realms/finflow/protocol/openid-connect/certs
+    depends_on: [postgres, keycloak]
+    restart: on-failure
   api-gateway:
     build: { context: ., dockerfile: services/api-gateway/Dockerfile }
     environment:
       JWK_SET_URI: http://keycloak:8080/realms/finflow/protocol/openid-connect/certs
+      LEDGER_URI: http://ledger-service:8081
     ports: ["127.0.0.1:8080:8080"]
     depends_on: [keycloak]
 volumes:
