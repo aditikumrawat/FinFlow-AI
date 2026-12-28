@@ -1,0 +1,15 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: ledger-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/ledger
+    username: ledger
+    password: ${LEDGER_DB_PASSWORD:}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${ISSUER_URI:http://localhost:8180/realms/finflow}
+          jwk-set-uri: ${JWK_SET_URI:http://localhost:8180/realms/finflow/protocol/openid-connect/certs}
