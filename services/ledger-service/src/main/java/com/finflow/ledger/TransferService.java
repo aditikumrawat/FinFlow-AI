@@ -81,8 +81,8 @@ public class TransferService {
         post(id, sender.id(), "DEBIT", c.amount().negate(), c.amount());
         post(id, receiver.id(), "CREDIT", c.amount(), c.amount());
         db.sql("""
-                INSERT INTO outbox_events (aggregate_id, event_type, payload)
-                SELECT id, 'transfer.completed.v1', jsonb_build_object('transferId', id,
+                INSERT INTO outbox_events (aggregate_id, partition_key, event_type, payload)
+                SELECT id, sender_wallet_id, 'transfer.completed.v1', jsonb_build_object('transferId', id,
                   'senderWalletId', sender_wallet_id, 'receiverWalletId', receiver_wallet_id,
                   'amount', amount::text, 'currency', currency, 'occurredAt', created_at)
                 FROM transfers WHERE id = ?""").param(id).update();
