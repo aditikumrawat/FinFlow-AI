@@ -8,3 +8,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '25', cache: maven }
       - run: mvn -B verify
+  ml:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: ml-service } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest -q

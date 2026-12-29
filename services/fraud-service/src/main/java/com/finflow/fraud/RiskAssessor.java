@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.UUID;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -20,7 +21,10 @@ class RiskAssessor {
     private final JdbcClient db;
     private final StringRedisTemplate redis;
 
-    RiskAssessor(JdbcClient db, StringRedisTemplate redis) {
+    private final MlClient ml;
+
+    RiskAssessor(JdbcClient db, StringRedisTemplate redis, MlClient ml) {
+        this.ml = ml;
         this.db = db;
         this.redis = redis;
     }
@@ -32,9 +36,13 @@ class RiskAssessor {
                 SELECT NOT EXISTS (SELECT 1 FROM transfer_history
                 WHERE sender_wallet_id = ? AND receiver_wallet_id = ? AND transfer_id <> ?)""")
                 .params(t.sender(), t.receiver(), t.id()).query(Boolean.class).single();
-        var v = RiskRules.evaluate(t.amount(), velocity(t), newPayee);
-        db.sql("INSERT INTO risk_assessments (transfer_id, sender_wallet_id, score, flagged, reasons) VALUES (?, ?, ?, ?, ?)")
-                .params(t.id(), t.sender(), v.score(), v.flagged(), String.join(",", v.reasons())).update();
+        long velocity = velocity(t);
+        var rules = RiskRules.evaluate(t.amount(), velocity, newPayee);
+        var model = ml.score(t.amount(), velocity, newPayee, t.at().atZone(ZoneId.of("Asia/Kolkata")).getHour());
+        var v = rules.withModel(model.orElse(null));
+        db.sql("INSERT INTO risk_assessments (transfer_id, sender_wallet_id, score, flagged, reasons, ml_probability) VALUES (?, ?, ?, ?, ?, CAST(? AS double precision))")
+                .params(t.id(), t.sender(), v.score(), v.flagged(), String.join(",", v.reasons()),
+                        model.map(MlClient.Score::probability).orElse(null)).update();
         db.sql("""
                 INSERT INTO outbox_events (aggregate_id, partition_key, event_type, payload)
                 SELECT transfer_id, transfer_id, 'risk.assessed.v1', jsonb_build_object('transferId', transfer_id,
