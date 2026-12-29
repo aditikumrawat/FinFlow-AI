@@ -36,6 +36,7 @@ services:
     environment:
       JWK_SET_URI: http://keycloak:8080/realms/finflow/protocol/openid-connect/certs
       LEDGER_URI: http://ledger-service:8081
+      CASE_URI: http://case-service:8082
     ports: ["127.0.0.1:8080:8080"]
     depends_on: [keycloak]
   kafka:
@@ -66,6 +67,7 @@ services:
     image: postgres:18
     entrypoint: ["sh", "/setup/db-setup.sh"]
     environment:
+      CASE_DB_PASSWORD: ${CASE_DB_PASSWORD:-cases-dev}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       FRAUD_DB_PASSWORD: ${FRAUD_DB_PASSWORD:-fraud-dev}
     volumes: ["./infra/debezium:/setup:ro"]
@@ -85,11 +87,38 @@ services:
     environment:
       DB_HOST: postgres
       KAFKA_SERVERS: kafka:9092
+      REDIS_HOST: redis
       FRAUD_DB_PASSWORD: ${FRAUD_DB_PASSWORD:-fraud-dev}
     depends_on:
       kafka: { condition: service_started }
       db-setup: { condition: service_completed_successfully }
     restart: on-failure
+  case-service:
+    build: { context: ., dockerfile: services/case-service/Dockerfile }
+    environment:
+      DB_HOST: postgres
+      KAFKA_SERVERS: kafka:9092
+      CASE_DB_PASSWORD: ${CASE_DB_PASSWORD:-cases-dev}
+      JWK_SET_URI: http://keycloak:8080/realms/finflow/protocol/openid-connect/certs
+    depends_on:
+      kafka: { condition: service_started }
+      db-setup: { condition: service_completed_successfully }
+    restart: on-failure
+  fraud-outbox-wait:
+    image: postgres:18
+    entrypoint: ["sh", "-c", "until psql -h postgres -U postgres -d fraud -tAc \"SELECT to_regclass('public.outbox_events')\" | grep -q outbox; do sleep 2; done"]
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    depends_on: [fraud-service]
+  fraud-connector-setup:
+    image: curlimages/curl:8.16.0
+    entrypoint: ["sh", "/setup/register-fraud.sh"]
+    environment:
+      FRAUD_DB_PASSWORD: ${FRAUD_DB_PASSWORD:-fraud-dev}
+    volumes: ["./infra/debezium:/setup:ro"]
+    depends_on:
+      connect: { condition: service_started }
+      fraud-outbox-wait: { condition: service_completed_successfully }
 
 volumes:
   pgdata:

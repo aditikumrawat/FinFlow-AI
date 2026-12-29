@@ -5,6 +5,10 @@ spring:
     url: jdbc:postgresql://${DB_HOST:localhost}:5432/fraud
     username: fraud
     password: ${FRAUD_DB_PASSWORD:fraud-dev}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      timeout: 500ms
   kafka:
     bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
     consumer:
