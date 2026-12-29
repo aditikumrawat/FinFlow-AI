@@ -8,3 +8,10 @@ SELECT format('CREATE USER fraud PASSWORD %L', :'pw') WHERE NOT EXISTS (SELECT 1
 SELECT 'CREATE DATABASE fraud OWNER fraud' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname='fraud') \gexec
 SQL
 run -c "ALTER ROLE fraud REPLICATION"
+run -v pw="$CASE_DB_PASSWORD" <<'SQL'
+SELECT format('CREATE USER cases PASSWORD %L', :'pw') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='cases') \gexec
+SELECT 'CREATE DATABASE cases OWNER cases' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname='cases') \gexec
+SQL
+run -v pw="${CASE_DB_PASSWORD:-cases-dev}" <<'SQL'
+ALTER ROLE cases PASSWORD :'pw';
+SQL
