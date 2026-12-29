@@ -1,6 +1,7 @@
 name: finflow
 services:
   postgres:
+    restart: unless-stopped
     image: postgres:18
     command: postgres -c wal_level=logical
     environment:
@@ -11,9 +12,11 @@ services:
       - ./infra/postgres:/docker-entrypoint-initdb.d:ro
     ports: ["127.0.0.1:5432:5432"]
   redis:
+    restart: unless-stopped
     image: redis:8
     ports: ["127.0.0.1:6379:6379"]
   keycloak:
+    restart: unless-stopped
     image: quay.io/keycloak/keycloak:26.4
     command: start-dev --import-realm
     environment:
@@ -32,6 +35,7 @@ services:
     depends_on: [postgres, keycloak]
     restart: on-failure
   api-gateway:
+    restart: unless-stopped
     build: { context: ., dockerfile: services/api-gateway/Dockerfile }
     environment:
       JWK_SET_URI: http://keycloak:8080/realms/finflow/protocol/openid-connect/certs
@@ -40,6 +44,7 @@ services:
     ports: ["127.0.0.1:8080:8080"]
     depends_on: [keycloak]
   kafka:
+    restart: unless-stopped
     image: apache/kafka:4.1.1
     environment:
       KAFKA_NODE_ID: 1
@@ -88,6 +93,7 @@ services:
       DB_HOST: postgres
       KAFKA_SERVERS: kafka:9092
       REDIS_HOST: redis
+      ML_URL: http://ml-service:8000
       FRAUD_DB_PASSWORD: ${FRAUD_DB_PASSWORD:-fraud-dev}
     depends_on:
       kafka: { condition: service_started }
@@ -104,6 +110,9 @@ services:
       kafka: { condition: service_started }
       db-setup: { condition: service_completed_successfully }
     restart: on-failure
+  ml-service:
+    build: ./ml-service
+    restart: unless-stopped
   fraud-outbox-wait:
     image: postgres:18
     entrypoint: ["sh", "-c", "until psql -h postgres -U postgres -d fraud -tAc \"SELECT to_regclass('public.outbox_events')\" | grep -q outbox; do sleep 2; done"]
